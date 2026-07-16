@@ -1,0 +1,6 @@
+# compiled binaries
+seed
+server
+
+# env
+.env
