@@ -110,16 +110,24 @@ func TestListHotels(t *testing.T) {
 			wantCount:  1,
 		},
 		{
-			name:       "invalid star_rating ignored",
+			name:       "invalid star_rating returns 400",
 			query:      "?star_rating=notanumber",
-			wantStatus: http.StatusOK,
-			wantCount:  2,
+			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:       "invalid min_price ignored",
+			name:       "invalid min_price returns 400",
 			query:      "?min_price=abc",
-			wantStatus: http.StatusOK,
-			wantCount:  2,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "invalid min_date returns 400",
+			query:      "?min_date=notadate",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "invalid max_date returns 400",
+			query:      "?max_date=07-10-2026",
+			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:       "content type is application/json",
@@ -139,6 +147,9 @@ func TestListHotels(t *testing.T) {
 			}
 			if ct := w.Header().Get("Content-Type"); ct != "application/json" {
 				t.Errorf("Content-Type=%q, want application/json", ct)
+			}
+			if tt.wantStatus != http.StatusOK {
+				return
 			}
 
 			var got []Hotel

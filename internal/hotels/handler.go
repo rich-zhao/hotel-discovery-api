@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -30,6 +31,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Write(b)
 }
 
+func validDate(s string) bool {
+	_, err := time.Parse("2006-01-02", s)
+	return err == nil
+}
+
 // GET /hotels?city=&star_rating=3,4&min_price=&max_price=&amenities=pool,spa&min_date=2026-07-10&max_date=2026-07-12
 func (h *Handler) ListHotels(w http.ResponseWriter, r *http.Request) {
 	filters := Filters{}
@@ -37,22 +43,32 @@ func (h *Handler) ListHotels(w http.ResponseWriter, r *http.Request) {
 	if city := strings.TrimSpace(r.URL.Query().Get("city")); city != "" {
 		filters.City = &city
 	}
-	if starRating := r.URL.Query().Get("star_rating"); starRating != "" {
-		for _, s := range strings.Split(starRating, ",") {
+	if raw := r.URL.Query().Get("star_rating"); raw != "" {
+		for _, s := range strings.Split(raw, ",") {
 			if rating, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
 				filters.StarRating = append(filters.StarRating, rating)
 			}
 		}
-	}
-	if minPrice := r.URL.Query().Get("min_price"); minPrice != "" {
-		if price, err := strconv.ParseFloat(minPrice, 64); err == nil {
-			filters.MinPrice = &price
+		if len(filters.StarRating) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid star_rating: expected comma-separated integers"})
+			return
 		}
 	}
-	if maxPrice := r.URL.Query().Get("max_price"); maxPrice != "" {
-		if price, err := strconv.ParseFloat(maxPrice, 64); err == nil {
-			filters.MaxPrice = &price
+	if raw := r.URL.Query().Get("min_price"); raw != "" {
+		price, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid min_price: expected number"})
+			return
 		}
+		filters.MinPrice = &price
+	}
+	if raw := r.URL.Query().Get("max_price"); raw != "" {
+		price, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid max_price: expected number"})
+			return
+		}
+		filters.MaxPrice = &price
 	}
 	if amenities := r.URL.Query().Get("amenities"); amenities != "" {
 		for _, a := range strings.Split(amenities, ",") {
@@ -61,8 +77,20 @@ func (h *Handler) ListHotels(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	filters.MinDate = r.URL.Query().Get("min_date")
-	filters.MaxDate = r.URL.Query().Get("max_date")
+	if raw := r.URL.Query().Get("min_date"); raw != "" {
+		if !validDate(raw) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid min_date: expected YYYY-MM-DD"})
+			return
+		}
+		filters.MinDate = raw
+	}
+	if raw := r.URL.Query().Get("max_date"); raw != "" {
+		if !validDate(raw) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid max_date: expected YYYY-MM-DD"})
+			return
+		}
+		filters.MaxDate = raw
+	}
 
 	hotels := h.service.GetAll(r.Context(), filters)
 	writeJSON(w, http.StatusOK, hotels)
@@ -84,6 +112,15 @@ func (h *Handler) ListRooms(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	checkIn := r.URL.Query().Get("check_in")
 	checkOut := r.URL.Query().Get("check_out")
+
+	if checkIn != "" && !validDate(checkIn) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid check_in: expected YYYY-MM-DD"})
+		return
+	}
+	if checkOut != "" && !validDate(checkOut) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid check_out: expected YYYY-MM-DD"})
+		return
+	}
 
 	rooms, ok := h.service.GetRoomAvailability(r.Context(), id, checkIn, checkOut)
 	if !ok {

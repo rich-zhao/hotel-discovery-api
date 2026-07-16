@@ -142,6 +142,7 @@ func (s *JSONStore) GetRoomAvailability(ctx context.Context, hotelID string, che
 		} else if checkIn == "" && checkOut == "" {
 			available = append(available, room)
 		} else {
+			// single bound: any date in range qualifies (simplified — not a full booking check)
 			for _, d := range room.AvailableDates {
 				if (checkIn == "" || d >= checkIn) && (checkOut == "" || d <= checkOut) {
 					available = append(available, room)

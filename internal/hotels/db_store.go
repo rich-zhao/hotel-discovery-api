@@ -41,6 +41,16 @@ func Migrate(db *pgxpool.Pool) error {
 	return err
 }
 
+// fullMatchSQL returns a NOT EXISTS clause that requires every night in [$n::date, $n+1::date)
+// to be present in datesCol (e.g. "r.available_dates" or "available_dates").
+func fullMatchSQL(n int, datesCol string) string {
+	return fmt.Sprintf(`NOT EXISTS (
+				SELECT generate_series($%d::date, $%d::date - '1 day'::interval, '1 day'::interval)::date
+				EXCEPT
+				SELECT unnest(%s)::date
+			)`, n, n+1, datesCol)
+}
+
 func (s *DBStore) GetAll(ctx context.Context, f Filters) []Hotel {
 	ids := s.matchingHotelIDs(ctx, f)
 	if len(ids) == 0 {
@@ -83,14 +93,7 @@ func (s *DBStore) matchingHotelIDs(ctx context.Context, f Filters) []string {
 	}
 
 	if f.MinDate != "" && f.MaxDate != "" {
-		roomSub += fmt.Sprintf(
-			` AND NOT EXISTS (
-				SELECT generate_series($%d::date, $%d::date - '1 day'::interval, '1 day'::interval)::date
-				EXCEPT
-				SELECT unnest(r.available_dates)::date
-			)`,
-			n, n+1,
-		)
+		roomSub += " AND " + fullMatchSQL(n, "r.available_dates")
 		args = append(args, f.MinDate, f.MaxDate)
 		n += 2
 	} else if f.MinDate != "" || f.MaxDate != "" {
@@ -109,7 +112,6 @@ func (s *DBStore) matchingHotelIDs(ctx context.Context, f Filters) []string {
 		args = append(args, minD, maxD)
 		n += 2
 	}
-	_ = n
 	roomSub += ")"
 	conds = append(conds, roomSub)
 
@@ -234,14 +236,7 @@ func (s *DBStore) GetRoomAvailability(ctx context.Context, hotelID string, check
 	n++
 
 	if checkIn != "" && checkOut != "" {
-		conds = append(conds, fmt.Sprintf(
-			`NOT EXISTS (
-				SELECT generate_series($%d::date, $%d::date - '1 day'::interval, '1 day'::interval)::date
-				EXCEPT
-				SELECT unnest(available_dates)::date
-			)`,
-			n, n+1,
-		))
+		conds = append(conds, fullMatchSQL(n, "available_dates"))
 		args = append(args, checkIn, checkOut)
 		n += 2
 	} else if checkIn != "" || checkOut != "" {
@@ -260,7 +255,6 @@ func (s *DBStore) GetRoomAvailability(ctx context.Context, hotelID string, check
 		args = append(args, minD, maxD)
 		n += 2
 	}
-	_ = n
 
 	rows, err := s.db.Query(ctx, fmt.Sprintf(`
 		SELECT room_id, type, bed_type, bed_count, max_occupancy,
